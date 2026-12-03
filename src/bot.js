@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const https = require('https');
 const { Telegraf, Markup } = require('telegraf');
 const cron = require('node-cron');
 const { CronExpressionParser } = require('cron-parser');
@@ -35,8 +36,8 @@ const {
 let cronTask = null;
 let statsCronTask = null;
 let openCronTask = null;
-let isPosting = false;
-let isPostingOpen = false;
+let postingSince = 0;
+let postingOpenSince = 0;
 let runtimePublicUrl = '';
 
 const PROMO_CHANNELS = '@Huquq_study | @General_Huquq';
@@ -134,9 +135,9 @@ async function getScheduleConfig(settingsMap = null) {
  * Resolve photo input for Telegram sendPhoto:
  * 1) Cached telegram_file_id
  * 2) Local file on disk (when running locally)
- * 3) Public Vercel CDN URL (https://<domain>/images/T-XX/qYY.png)
+ * 3) Fetch PNG buffer from Public Vercel CDN URL -> { source: buffer, filename }
  */
-function resolvePhotoInput(record, baseUrl = '') {
+async function resolvePhotoInput(record, baseUrl = '') {
   if (record.telegram_file_id) {
     return record.telegram_file_id;
   }
@@ -156,7 +157,13 @@ function resolvePhotoInput(record, baseUrl = '') {
   const effectiveBase = (baseUrl || runtimePublicUrl || config.PUBLIC_URL || '').replace(/\/$/, '');
   if (effectiveBase) {
     const cleanRel = String(record.image_path).replace(/^\/+/, '');
-    return { url: `${effectiveBase}/${cleanRel}` };
+    const imgUrl = `${effectiveBase}/${cleanRel}`;
+    const res = await fetch(imgUrl, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) {
+      throw new Error(`Rasm yuklab olinmadi (${res.status}): ${imgUrl}`);
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    return { source: buf, filename: path.basename(cleanRel) || 'question.png' };
   }
 
   if (localPath) {
@@ -610,12 +617,13 @@ async function renderMenuMessage(ctx, text, keyboard) {
 }
 
 async function sendNextTest(bot, baseUrl = '') {
-  if (isPosting) {
+  if (postingSince && Date.now() - postingSince < 25000) {
     return { sent: false, reason: 'busy' };
   }
-  isPosting = true;
+  postingSince = Date.now();
 
   try {
+    const t0 = Date.now();
     const activeChannels = await getActiveChannels();
     if (activeChannels.length === 0) {
       if (config.ADMIN_ID) {
@@ -652,7 +660,10 @@ async function sendNextTest(bot, baseUrl = '') {
       return { sent: false, reason: 'empty' };
     }
 
-    const initialPhotoInput = resolvePhotoInput(test, baseUrl);
+    console.log(`[sendNextTest] selected ${test.variant}#${test.question_number} in ${Date.now() - t0}ms`);
+    const initialPhotoInput = await resolvePhotoInput(test, baseUrl);
+    console.log(`[sendNextTest] resolved photo in ${Date.now() - t0}ms`);
+
     const keyboard = Markup.inlineKeyboard([
       ['A', 'B', 'C', 'D'].map((opt) =>
         Markup.button.callback(opt, `ans_${test.id}_${opt}`)
@@ -692,7 +703,7 @@ async function sendNextTest(bot, baseUrl = '') {
     await setSetting('empty_notified', '0');
 
     console.log(
-      `[POSTED] ${test.variant} #${test.question_number} (id=${test.id}) -> ${deliveredTo.join(', ')}`
+      `[POSTED] ${test.variant} #${test.question_number} (id=${test.id}) -> ${deliveredTo.join(', ')} (${Date.now() - t0}ms)`
     );
 
     if (failedChannels.length > 0 && config.ADMIN_ID) {
@@ -726,15 +737,15 @@ async function sendNextTest(bot, baseUrl = '') {
     }
     return { sent: false, reason: 'error', error: err };
   } finally {
-    isPosting = false;
+    postingSince = 0;
   }
 }
 
 async function sendNextOpenQuestion(bot, baseUrl = '') {
-  if (isPostingOpen) {
+  if (postingOpenSince && Date.now() - postingOpenSince < 25000) {
     return { sent: false, reason: 'busy' };
   }
-  isPostingOpen = true;
+  postingOpenSince = Date.now();
 
   try {
     const activeChannels = await getActiveChannels();
@@ -763,7 +774,7 @@ async function sendNextOpenQuestion(bot, baseUrl = '') {
       return { sent: false, reason: 'empty' };
     }
 
-    const initialPhotoInput = resolvePhotoInput(oq, baseUrl);
+    const initialPhotoInput = await resolvePhotoInput(oq, baseUrl);
     const caption = buildOpenQuestionCaption(oq);
     let cachedFileId = oq.telegram_file_id || null;
     const deliveredTo = [];
@@ -802,7 +813,7 @@ async function sendNextOpenQuestion(bot, baseUrl = '') {
     console.error('Ochiq savol yuborishda xatolik:', err);
     return { sent: false, reason: 'error', error: err };
   } finally {
-    isPostingOpen = false;
+    postingOpenSince = 0;
   }
 }
 
@@ -1583,7 +1594,10 @@ function createBot(options = {}) {
   if (!config.BOT_TOKEN) {
     throw new Error("BOT_TOKEN ko'rsatilmagan!");
   }
-  const bot = new Telegraf(config.BOT_TOKEN);
+  const agent = new https.Agent({ family: 4, keepAlive: false });
+  const bot = new Telegraf(config.BOT_TOKEN, {
+    telegram: { agent },
+  });
   bot.catch((err, ctx) => {
     console.error(`Telegraf xatosi (${ctx.updateType}):`, err);
   });
