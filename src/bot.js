@@ -11,6 +11,7 @@ const {
   markTestAsSent,
   getStats,
   getSetting,
+  getAllSettings,
   setSetting,
   getChannels,
   getActiveChannels,
@@ -113,18 +114,19 @@ async function ensureInitialChannel() {
   }
 }
 
-async function getScheduleConfig() {
-  const rawTest = await getSetting('cron_schedule', config.CRON_SCHEDULE);
-  const rawStats = await getSetting('stats_cron_schedule', config.STATS_CRON_SCHEDULE);
-  const rawOpen = await getSetting('open_cron_schedule', config.OPEN_CRON_SCHEDULE);
+async function getScheduleConfig(settingsMap = null) {
+  const s = settingsMap || (await getAllSettings());
+  const rawTest = s.cron_schedule || config.CRON_SCHEDULE;
+  const rawStats = s.stats_cron_schedule || config.STATS_CRON_SCHEDULE;
+  const rawOpen = s.open_cron_schedule || config.OPEN_CRON_SCHEDULE;
 
   return {
     testCron: cron.validate(rawTest) ? rawTest : '0 */2 * * *',
     statsCron: cron.validate(rawStats) ? rawStats : '0 12,21 * * *',
     openCron: cron.validate(rawOpen) ? rawOpen : '0 20 * * *',
-    statsEnabled: (await getSetting('stats_auto_enabled', '1')) === '1',
-    openEnabled: (await getSetting('open_auto_enabled', '1')) === '1',
-    sendMode: await getSetting('send_mode', 'random'),
+    statsEnabled: (s.stats_auto_enabled ?? '1') === '1',
+    openEnabled: (s.open_auto_enabled ?? '1') === '1',
+    sendMode: s.send_mode || 'random',
   };
 }
 
@@ -908,7 +910,8 @@ function startOpenScheduler(bot, scheduleExpr, enabled = true) {
  * Evaluate DB cron schedules for Vercel serverless /api/cron/tick.
  */
 async function runCronTick(bot, baseUrl = '', nowDate = new Date()) {
-  const sched = await getScheduleConfig();
+  const settingsMap = await getAllSettings();
+  const sched = await getScheduleConfig(settingsMap);
   const actions = {};
 
   async function isDue(lastKey, expr) {
@@ -917,7 +920,7 @@ async function runCronTick(bot, baseUrl = '', nowDate = new Date()) {
       tz: 'Asia/Tashkent',
     });
     const prevRun = parsed.prev().toDate();
-    const lastStr = await getSetting(lastKey, '');
+    const lastStr = settingsMap[lastKey] || '';
 
     if (!lastStr) {
       const diffMs = nowDate.getTime() - prevRun.getTime();
@@ -937,8 +940,11 @@ async function runCronTick(bot, baseUrl = '', nowDate = new Date()) {
 
   const testCheck = await isDue('last_run_test', sched.testCron);
   if (testCheck.due) {
-    await setSetting('last_run_test', testCheck.prevRun.toISOString());
-    actions.test = await sendNextTest(bot, baseUrl);
+    const res = await sendNextTest(bot, baseUrl);
+    if (res.sent || res.reason === 'empty') {
+      await setSetting('last_run_test', testCheck.prevRun.toISOString());
+    }
+    actions.test = res;
   } else {
     actions.test = { skipped: true, prev: testCheck.prevRun.toISOString() };
   }
@@ -946,8 +952,11 @@ async function runCronTick(bot, baseUrl = '', nowDate = new Date()) {
   if (sched.statsEnabled) {
     const statsCheck = await isDue('last_run_stats', sched.statsCron);
     if (statsCheck.due) {
-      await setSetting('last_run_stats', statsCheck.prevRun.toISOString());
-      actions.stats = await postChannelStats(bot);
+      const res = await postChannelStats(bot);
+      if (res.sent) {
+        await setSetting('last_run_stats', statsCheck.prevRun.toISOString());
+      }
+      actions.stats = res;
     } else {
       actions.stats = { skipped: true, prev: statsCheck.prevRun.toISOString() };
     }
@@ -958,8 +967,11 @@ async function runCronTick(bot, baseUrl = '', nowDate = new Date()) {
   if (sched.openEnabled) {
     const openCheck = await isDue('last_run_open', sched.openCron);
     if (openCheck.due) {
-      await setSetting('last_run_open', openCheck.prevRun.toISOString());
-      actions.open = await sendNextOpenQuestion(bot, baseUrl);
+      const res = await sendNextOpenQuestion(bot, baseUrl);
+      if (res.sent || res.reason === 'empty') {
+        await setSetting('last_run_open', openCheck.prevRun.toISOString());
+      }
+      actions.open = res;
     } else {
       actions.open = { skipped: true, prev: openCheck.prevRun.toISOString() };
     }

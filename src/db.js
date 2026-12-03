@@ -38,6 +38,13 @@ async function initDb() {
 
   initPromise = (async () => {
     const client = getClient();
+    try {
+      await client.execute('SELECT 1 FROM open_questions LIMIT 1');
+      return client;
+    } catch (_) {
+      // Schema not initialized yet; create tables
+    }
+
     await client.batch(
       [
         `CREATE TABLE IF NOT EXISTS tests (
@@ -223,6 +230,16 @@ async function getSetting(key, fallback = null) {
     args: [String(key)],
   });
   return res.rows[0] ? String(res.rows[0].value) : fallback;
+}
+
+async function getAllSettings() {
+  const client = await initDb();
+  const res = await client.execute('SELECT key, value FROM bot_settings');
+  const map = {};
+  for (const row of res.rows) {
+    map[String(row.key)] = String(row.value);
+  }
+  return map;
 }
 
 async function setSetting(key, value) {
@@ -534,6 +551,7 @@ module.exports = {
   markTestAsSent,
   getStats,
   getSetting,
+  getAllSettings,
   setSetting,
   getChannels,
   getActiveChannels,

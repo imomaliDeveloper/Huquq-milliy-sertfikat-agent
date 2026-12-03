@@ -24,11 +24,11 @@ jobs:
           echo "Calling $BASE_URL/api/cron/tick ..."
 
           if [ -n "$CRON_SECRET" ]; then
-            curl -sS --fail-with-body --max-time 25 \
+            curl -sS --fail-with-body --max-time 55 --retry 1 \
               -H "Authorization: Bearer $CRON_SECRET" \
               "$BASE_URL/api/cron/tick"
           else
-            curl -sS --fail-with-body --max-time 25 \
+            curl -sS --fail-with-body --max-time 55 --retry 1 \
               "$BASE_URL/api/cron/tick"
           fi
           echo ""
