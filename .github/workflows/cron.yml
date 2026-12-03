@@ -12,7 +12,7 @@ jobs:
     steps:
       - name: Trigger Vercel Cron Tick
         env:
-          PUBLIC_URL: ${{ secrets.PUBLIC_URL || vars.PUBLIC_URL }}
+          PUBLIC_URL: ${{ secrets.PUBLIC_URL || vars.PUBLIC_URL || 'https://huquq-milliy-sertifikat-bot.vercel.app' }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -z "$PUBLIC_URL" ]; then
