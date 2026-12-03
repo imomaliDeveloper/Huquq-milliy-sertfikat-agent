@@ -1,0 +1,34 @@
+name: Telegram Bot Cron Tick
+
+on:
+  schedule:
+    # Har 10 daqiqada Vercel /api/cron/tick endpointini chaqiradi (24/7 bepul)
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Vercel Cron Tick
+        env:
+          PUBLIC_URL: ${{ secrets.PUBLIC_URL || vars.PUBLIC_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$PUBLIC_URL" ]; then
+            echo "PUBLIC_URL GitHub Secrets yoki Variables bo'limida ko'rsatilmagan!"
+            exit 1
+          fi
+
+          BASE_URL="${PUBLIC_URL%/}"
+          echo "Calling $BASE_URL/api/cron/tick ..."
+
+          if [ -n "$CRON_SECRET" ]; then
+            curl -sS --fail-with-body --max-time 25 \
+              -H "Authorization: Bearer $CRON_SECRET" \
+              "$BASE_URL/api/cron/tick"
+          else
+            curl -sS --fail-with-body --max-time 25 \
+              "$BASE_URL/api/cron/tick"
+          fi
+          echo ""

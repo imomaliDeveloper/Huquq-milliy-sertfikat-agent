@@ -921,7 +921,7 @@ async function runCronTick(bot, baseUrl = '', nowDate = new Date()) {
 
     if (!lastStr) {
       const diffMs = nowDate.getTime() - prevRun.getTime();
-      if (diffMs <= 15 * 60 * 1000) {
+      if (diffMs <= 30 * 60 * 1000) {
         return { due: true, prevRun };
       }
       await setSetting(lastKey, prevRun.toISOString());

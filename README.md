@@ -48,11 +48,12 @@ Ham **lokal/VPS (Polling + PM2)** da, ham **Vercel (Webhook + Turso + cron-job.o
    ```
    `"ok": true` javobi chiqsa webhook ulandi!
 
-4. **24/7 Avtomatik Cron (cron-job.org — bepul):**
-   - [cron-job.org](https://cron-job.org) da bepul hisob ochib, **1 ta** cron yarating:
-     - URL: `https://sizning-loyingiz.vercel.app/api/cron/tick?secret=CRON_SECRET_QIYMATI`
-     - Interval: **Every 5 minutes** (har 5 daqiqada).
-   - Ushbu endpoint Admin panelda tanlangan jadvallarni (`0 */2 * * *`, `0 12,21 * * *`, `0 20 * * *`, Toshkent vaqti) o'zi tekshirib, vaqti kelganda yopiq test, kunlik statistika va ochiq savollarni kanallarga yuboradi!
+4. **24/7 Avtomatik Cron (GitHub Actions — tayyor qo'shilgan, bepul):**
+   - Tashqi sayt (`cron-job.org`) shart emas! Loyihada `.github/workflows/cron.yml` tayyor yozilgan — har 10 daqiqada Vercel'dagi `/api/cron/tick` ni chaqirib turadi.
+   - GitHub repozitoriyangizda **Settings → Secrets and variables → Actions → New repository secret** bo'limiga faqat 2 ta qiymat qo'shing:
+     - `PUBLIC_URL` = `https://sizning-loyingiz.vercel.app`
+     - `CRON_SECRET` = Vercel'ga kiritgan `CRON_SECRET` qiymatingiz
+   - GitHub **Actions** bo'limidan `Telegram Bot Cron Tick` workflow'ni ochib, **Enable workflow** (yoki **Run workflow**) ni bosing. Shundan keyin barcha testlar, kunlik statistika va ochiq savollar 24/7 avtomatik tashlanaveradi!
 
 ---
 
