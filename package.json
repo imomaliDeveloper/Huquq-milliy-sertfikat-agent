@@ -1,0 +1,33 @@
+{
+  "name": "test-tashlovchi-bot",
+  "version": "1.0.0",
+  "description": "Telegram kanal/guruhga huquqshunoslik testlarini rasmli tarzda avtomatik yuboruvchi bot",
+  "main": "src/bot.js",
+  "scripts": {
+    "parse": "node scripts/parsePdf.js",
+    "parse:reset": "node scripts/parsePdf.js --reset",
+    "db:push": "node scripts/pushToTurso.js",
+    "start": "node src/bot.js",
+    "dev": "node --watch src/bot.js"
+  },
+  "keywords": [
+    "telegram",
+    "telegraf",
+    "quiz-bot",
+    "sqlite"
+  ],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "@napi-rs/canvas": "^0.1.98",
+    "better-sqlite3": "^12.8.0",
+    "cron-parser": "^5.10.7",
+    "dotenv": "^17.4.2",
+    "node-cron": "^4.2.1",
+    "pdfjs-dist": "^5.6.205",
+    "sharp": "^0.34.5",
+    "telegraf": "^4.16.3"
+  }
+}
