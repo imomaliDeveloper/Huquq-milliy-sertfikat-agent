@@ -603,6 +603,66 @@ async function buildOpenIntervalView() {
   };
 }
 
+/**
+ * Safely answer a Telegram callback query (ignoring expired query IDs on webhook retries).
+ */
+async function safeAnswerCbQuery(ctx, text, extra) {
+  try {
+    await ctx.answerCbQuery(text, extra);
+  } catch (err) {
+    if (!String(err.message).includes('query is too old')) {
+      console.error('answerCbQuery xatosi:', err.message);
+    }
+  }
+}
+
+/**
+ * Send photo directly via Web Fetch + FormData/JSON (avoids Telegraf MultipartStream hangs on Node 26).
+ */
+async function sendTelegramPhoto(chatId, photoInput, options = {}) {
+  const apiUrl = `https://api.telegram.org/bot${config.BOT_TOKEN}/sendPhoto`;
+  let res;
+
+  if (typeof photoInput === 'string') {
+    const payload = {
+      chat_id: chatId,
+      photo: photoInput,
+      ...(options.caption ? { caption: options.caption } : {}),
+      ...(options.parse_mode ? { parse_mode: options.parse_mode } : {}),
+      ...(options.reply_markup ? { reply_markup: options.reply_markup } : {}),
+    };
+    res = await fetch(apiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000),
+    });
+  } else {
+    const buf = Buffer.isBuffer(photoInput.source)
+      ? photoInput.source
+      : fs.readFileSync(photoInput.source);
+    const filename = photoInput.filename || 'question.png';
+    const form = new FormData();
+    form.append('chat_id', String(chatId));
+    form.append('photo', new Blob([buf], { type: 'image/png' }), filename);
+    if (options.caption) form.append('caption', options.caption);
+    if (options.parse_mode) form.append('parse_mode', options.parse_mode);
+    if (options.reply_markup) form.append('reply_markup', JSON.stringify(options.reply_markup));
+
+    res = await fetch(apiUrl, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(20000),
+    });
+  }
+
+  const data = await res.json();
+  if (!data.ok) {
+    throw new Error(`${data.error_code || res.status}: ${data.description || 'Telegram sendPhoto error'}`);
+  }
+  return data.result;
+}
+
 async function renderMenuMessage(ctx, text, keyboard) {
   try {
     await ctx.editMessageText(text, {
@@ -678,10 +738,10 @@ async function sendNextTest(bot, baseUrl = '') {
     for (const ch of activeChannels) {
       try {
         const photoInput = cachedFileId ? cachedFileId : initialPhotoInput;
-        const sentMsg = await bot.telegram.sendPhoto(ch.chat_id, photoInput, {
+        const sentMsg = await sendTelegramPhoto(ch.chat_id, photoInput, {
           caption,
           parse_mode: 'HTML',
-          ...keyboard,
+          reply_markup: keyboard.reply_markup,
         });
 
         const photos = sentMsg.photo || [];
@@ -783,7 +843,7 @@ async function sendNextOpenQuestion(bot, baseUrl = '') {
     for (const ch of activeChannels) {
       try {
         const photoInput = cachedFileId ? cachedFileId : initialPhotoInput;
-        const sentMsg = await bot.telegram.sendPhoto(ch.chat_id, photoInput, {
+        const sentMsg = await sendTelegramPhoto(ch.chat_id, photoInput, {
           caption,
           parse_mode: 'HTML',
         });
@@ -1205,7 +1265,7 @@ function registerHandlers(bot, options = {}) {
   });
 
   bot.action('adm_next', adminOnly, async (ctx) => {
-    await ctx.answerCbQuery('Yuborilmoqda...');
+    await safeAnswerCbQuery(ctx, 'Yuborilmoqda...');
     const result = await sendNextTest(bot);
     if (result.sent) {
       await ctx.reply(
@@ -1229,7 +1289,7 @@ function registerHandlers(bot, options = {}) {
   });
 
   bot.action('adm_next_open', adminOnly, async (ctx) => {
-    await ctx.answerCbQuery('Ochiq savol yuborilmoqda...');
+    await safeAnswerCbQuery(ctx, 'Ochiq savol yuborilmoqda...');
     const result = await sendNextOpenQuestion(bot);
     if (result.sent) {
       const oq = result.openQuestion;
